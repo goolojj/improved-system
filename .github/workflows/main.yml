@@ -1,0 +1,1883 @@
+name: Build PhantomClient v1 (MC 1.21.7)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Generate PhantomClient v1.0.0 Project
+        run: |
+          python3 - << 'GENEOF'
+          import os, textwrap
+
+          def w(path, content):
+              d = os.path.dirname(path)
+              if d:
+                  os.makedirs(d, exist_ok=True)
+              clean = textwrap.dedent(content).lstrip("\n")
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(clean)
+
+          w("settings.gradle", r'''
+          pluginManagement {
+              repositories {
+                  maven {
+                      name = 'Fabric'
+                      url = 'https://maven.fabricmc.net/'
+                  }
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          rootProject.name = 'phantom-client'
+          
+          ''')
+
+          w("gradle.properties", r'''
+          org.gradle.jvmargs=-Xmx2G
+          minecraft_version=1.21.7
+          yarn_mappings=1.21.7+build.1
+          loader_version=0.16.14
+          fabric_version=0.128.0+1.21.7
+          mod_version=1.0.0
+          maven_group=com.phantom.client
+          archives_base_name=PhantomClient-v1-1.21.7
+          
+          ''')
+
+          w("build.gradle", r'''
+          plugins {
+              id 'fabric-loom' version '1.10.5'
+              id 'maven-publish'
+          }
+          
+          version = project.mod_version
+          group = project.maven_group
+          
+          base {
+              archivesName = project.archives_base_name
+          }
+          
+          repositories {
+              mavenCentral()
+          }
+          
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+              modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+              modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+          }
+          
+          processResources {
+              inputs.property "version", project.version
+              filesMatching("fabric.mod.json") {
+                  expand "version": project.version
+              }
+          }
+          
+          tasks.withType(JavaCompile).configureEach {
+              it.options.release = 21
+          }
+          
+          java {
+              sourceCompatibility = JavaVersion.VERSION_21
+              targetCompatibility = JavaVersion.VERSION_21
+          }
+          
+          ''')
+
+          w("src/main/resources/fabric.mod.json", r'''
+          {
+            "schemaVersion": 1,
+            "id": "phantom-client",
+            "version": "${version}",
+            "name": "Phantom Client",
+            "description": "Ice Cyan Vulcan-Safe Ghost PvP Client for MC 1.21.7",
+            "authors": ["Phantom"],
+            "license": "MIT",
+            "environment": "client",
+            "entrypoints": {
+              "client": [
+                "com.phantom.client.PhantomClient"
+              ]
+            },
+            "mixins": [
+              "phantom-client.mixins.json"
+            ],
+            "depends": {
+              "fabricloader": ">=0.16.0",
+              "minecraft": "1.21.7",
+              "java": ">=21",
+              "fabric-api": "*"
+            }
+          }
+          
+          ''')
+
+          w("src/main/resources/phantom-client.mixins.json", r'''
+          {
+            "required": true,
+            "package": "com.phantom.client.mixin",
+            "compatibilityLevel": "JAVA_21",
+            "client": [
+              "AbstractClientPlayerEntityMixin",
+              "ClientPlayerInteractionManagerMixin",
+              "ClientPlayNetworkHandlerMixin",
+              "EntityMixin",
+              "InGameHudMixin",
+              "MinecraftClientMixin"
+            ],
+            "injectors": {
+              "defaultRequire": 1
+            }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/ClientConfig.java", r'''
+          package com.phantom.client;
+          
+          import com.google.gson.Gson;
+          import com.google.gson.GsonBuilder;
+          import com.phantom.client.modules.AimAssistModule;
+          import net.fabricmc.loader.api.FabricLoader;
+          
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          
+          public class ClientConfig {
+              private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+              private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("phantom-client.json");
+          
+              // AimAssist (0=NORMAL, 1=PRO, 2=HYPER, 3=PHANTOM)
+              public static boolean aimEnabled = false;
+              public static int aimLevel = 1;
+              public static boolean aimTargetLock = true;
+              public static double aimFov = 95.0;
+              public static double aimRange = 4.6;
+          
+              // AutoMace (Clean)
+              public static boolean autoMaceEnabled = false;
+              public static double maceFallBlocks = 2.5;
+          
+              // Vulcan-Safe Velocity
+              public static boolean velocityEnabled = false;
+              public static boolean jumpReset = true;
+              public static double velocityHorizontal = 92.0;
+          
+              // Combat Extras
+              public static boolean wTapEnabled = false;
+              public static boolean autoTotemEnabled = false;
+              public static int totemDelayMs = 65;
+              public static boolean hitSelectEnabled = false;
+              public static boolean autoSprintEnabled = true;
+          
+              // Visuals & HUD
+              public static boolean playerEspEnabled = true;
+              public static boolean radarEnabled = false;
+              public static boolean lowFireEnabled = true;
+              public static boolean fullbrightEnabled = true;
+              public static boolean targetHudEnabled = true;
+              public static boolean hudEnabled = true;
+          
+              // Skin Changer
+              public static boolean skinEnabled = false;
+              public static String skinInput = "";
+              public static boolean skinSlim = false;
+          
+              public static String aimLevelName() {
+                  return switch (aimLevel) {
+                      case 0 -> "NORMAL";
+                      case 1 -> "PRO";
+                      case 2 -> "HYPER";
+                      default -> "PHANTOM";
+                  };
+              }
+          
+              public static void panicDisableAll() {
+                  aimEnabled = false;
+                  autoMaceEnabled = false;
+                  velocityEnabled = false;
+                  wTapEnabled = false;
+                  autoTotemEnabled = false;
+                  hitSelectEnabled = false;
+                  AimAssistModule.clearLock();
+                  save();
+              }
+          
+              private static class Saved {
+                  boolean aimEnabled, aimTargetLock, autoMaceEnabled, velocityEnabled, jumpReset;
+                  boolean wTapEnabled, autoTotemEnabled, hitSelectEnabled, autoSprintEnabled;
+                  boolean playerEspEnabled, radarEnabled, lowFireEnabled, fullbrightEnabled;
+                  boolean targetHudEnabled, hudEnabled, skinEnabled, skinSlim;
+                  int aimLevel, totemDelayMs;
+                  double aimFov, aimRange, maceFallBlocks, velocityHorizontal;
+                  String skinInput;
+              }
+          
+              public static void save() {
+                  try {
+                      Saved s = new Saved();
+                      s.aimEnabled = aimEnabled;
+                      s.aimLevel = aimLevel;
+                      s.aimTargetLock = aimTargetLock;
+                      s.aimFov = aimFov;
+                      s.aimRange = aimRange;
+                      s.autoMaceEnabled = autoMaceEnabled;
+                      s.maceFallBlocks = maceFallBlocks;
+                      s.velocityEnabled = velocityEnabled;
+                      s.jumpReset = jumpReset;
+                      s.velocityHorizontal = velocityHorizontal;
+                      s.wTapEnabled = wTapEnabled;
+                      s.autoTotemEnabled = autoTotemEnabled;
+                      s.totemDelayMs = totemDelayMs;
+                      s.hitSelectEnabled = hitSelectEnabled;
+                      s.autoSprintEnabled = autoSprintEnabled;
+                      s.playerEspEnabled = playerEspEnabled;
+                      s.radarEnabled = radarEnabled;
+                      s.lowFireEnabled = lowFireEnabled;
+                      s.fullbrightEnabled = fullbrightEnabled;
+                      s.targetHudEnabled = targetHudEnabled;
+                      s.hudEnabled = hudEnabled;
+                      s.skinEnabled = skinEnabled;
+                      s.skinInput = skinInput;
+                      s.skinSlim = skinSlim;
+                      Files.writeString(FILE, GSON.toJson(s));
+                  } catch (Exception ignored) {}
+              }
+          
+              public static void load() {
+                  try {
+                      if (!Files.exists(FILE)) return;
+                      Saved s = GSON.fromJson(Files.readString(FILE), Saved.class);
+                      if (s == null) return;
+                      aimEnabled = s.aimEnabled;
+                      aimLevel = Math.max(0, Math.min(3, s.aimLevel));
+                      aimTargetLock = s.aimTargetLock;
+                      if (s.aimFov >= 25 && s.aimFov <= 180) aimFov = s.aimFov;
+                      if (s.aimRange >= 2.5 && s.aimRange <= 6.0) aimRange = s.aimRange;
+                      autoMaceEnabled = s.autoMaceEnabled;
+                      if (s.maceFallBlocks >= 1.5 && s.maceFallBlocks <= 8.0) maceFallBlocks = s.maceFallBlocks;
+                      velocityEnabled = s.velocityEnabled;
+                      jumpReset = s.jumpReset;
+                      if (s.velocityHorizontal >= 85 && s.velocityHorizontal <= 100) velocityHorizontal = s.velocityHorizontal;
+                      wTapEnabled = s.wTapEnabled;
+                      autoTotemEnabled = s.autoTotemEnabled;
+                      if (s.totemDelayMs >= 40 && s.totemDelayMs <= 150) totemDelayMs = s.totemDelayMs;
+                      hitSelectEnabled = s.hitSelectEnabled;
+                      autoSprintEnabled = s.autoSprintEnabled;
+                      playerEspEnabled = s.playerEspEnabled;
+                      radarEnabled = s.radarEnabled;
+                      lowFireEnabled = s.lowFireEnabled;
+                      fullbrightEnabled = s.fullbrightEnabled;
+                      targetHudEnabled = s.targetHudEnabled;
+                      hudEnabled = s.hudEnabled;
+                      skinEnabled = s.skinEnabled;
+                      if (s.skinInput != null) skinInput = s.skinInput;
+                      skinSlim = s.skinSlim;
+                  } catch (Exception ignored) {}
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/PhantomClient.java", r'''
+          package com.phantom.client;
+          
+          import com.phantom.client.gui.ClickGuiScreen;
+          import com.phantom.client.gui.NotificationManager;
+          import com.phantom.client.modules.*;
+          import net.fabricmc.api.ClientModInitializer;
+          import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+          import net.minecraft.client.util.InputUtil;
+          import org.lwjgl.glfw.GLFW;
+          
+          public class PhantomClient implements ClientModInitializer {
+              private static boolean wasMPressed = false;
+              private static boolean wasPPressed = false;
+          
+              @Override
+              public void onInitializeClient() {
+                  ClientConfig.load();
+                  if (ClientConfig.skinEnabled && ClientConfig.skinInput != null && !ClientConfig.skinInput.isBlank()) {
+                      SkinChangerModule.applySkinAsync(ClientConfig.skinInput);
+                  }
+          
+                  ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+                      if (mc == null) return;
+                      if (mc.player == null || mc.world == null) {
+                          AimAssistModule.clearLock();
+                          TotemPopTracker.clear();
+                          return;
+                      }
+          
+                      long handle = mc.getWindow().getHandle();
+                      boolean mDown = InputUtil.isKeyPressed(handle, GLFW.GLFW_KEY_M);
+                      boolean pDown = InputUtil.isKeyPressed(handle, GLFW.GLFW_KEY_P);
+          
+                      if (mDown && !wasMPressed && mc.currentScreen == null) {
+                          mc.setScreen(new ClickGuiScreen());
+                      }
+                      if (pDown && !wasPPressed && mc.currentScreen == null) {
+                          ClientConfig.panicDisableAll();
+                          NotificationManager.push("PANIC", "All combat modules disabled");
+                      }
+                      wasMPressed = mDown;
+                      wasPPressed = pDown;
+          
+                      AimAssistModule.tick(mc);
+                      AutoMaceModule.tick(mc);
+                      VelocityModule.tick(mc);
+                      WTapModule.tick(mc);
+                      AutoTotemModule.tick(mc);
+                      HitSelectModule.tick(mc);
+                      VisualsModule.tick(mc);
+                      TotemPopTracker.tick(mc);
+                  });
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/AimAssistModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.entity.LivingEntity;
+          import net.minecraft.entity.player.PlayerEntity;
+          import net.minecraft.item.ItemStack;
+          import net.minecraft.item.Items;
+          import net.minecraft.registry.tag.ItemTags;
+          import net.minecraft.util.math.MathHelper;
+          import net.minecraft.util.math.Vec3d;
+          
+          import java.util.Random;
+          
+          public class AimAssistModule {
+              private static final Random RNG = new Random();
+              private static final long LOCK_DURATION_MS = 6000L;
+          
+              private static LivingEntity lockedTarget = null;
+              private static LivingEntity lastTarget = null;
+              private static long lockExpireMs = 0L;
+              private static long lastHitHudMs = 0L;
+          
+              public static boolean isWeapon(ItemStack stack) {
+                  if (stack == null || stack.isEmpty()) return false;
+                  return stack.isIn(ItemTags.SWORDS)
+                          || stack.isIn(ItemTags.AXES)
+                          || stack.isOf(Items.MACE)
+                          || stack.isOf(Items.TRIDENT);
+              }
+          
+              public static void onAttack(MinecraftClient mc, Entity target) {
+                  if (mc == null || mc.player == null || target == null || target == mc.player) return;
+                  if (target instanceof PlayerEntity player && player.isAlive() && !player.isSpectator()) {
+                      lockedTarget = player;
+                      lastTarget = player;
+                      lockExpireMs = System.currentTimeMillis() + LOCK_DURATION_MS;
+                      lastHitHudMs = System.currentTimeMillis();
+                  }
+              }
+          
+              public static void clearLock() {
+                  lockedTarget = null;
+                  lockExpireMs = 0L;
+              }
+          
+              public static boolean isLockedTarget(Entity e) {
+                  return e != null && lockedTarget != null && e == lockedTarget
+                          && System.currentTimeMillis() <= lockExpireMs;
+              }
+          
+              public static LivingEntity getHudTarget(MinecraftClient mc) {
+                  if (mc == null || mc.world == null || mc.player == null) return null;
+                  if (lockedTarget != null && System.currentTimeMillis() <= lockExpireMs
+                          && lockedTarget.isAlive() && !lockedTarget.isRemoved()) {
+                      return lockedTarget;
+                  }
+                  if (lastTarget != null && System.currentTimeMillis() - lastHitHudMs < 4000L
+                          && lastTarget.isAlive() && !lastTarget.isRemoved()) {
+                      return lastTarget;
+                  }
+                  return null;
+              }
+          
+              public static void tick(MinecraftClient mc) {
+                  if (!ClientConfig.aimEnabled || mc.player == null || mc.world == null) return;
+                  if (mc.currentScreen != null || mc.player.isUsingItem()) return;
+                  if (!isWeapon(mc.player.getMainHandStack())) return;
+          
+                  LivingEntity target = findTarget(mc);
+                  if (target == null) return;
+          
+                  Vec3d eye = mc.player.getEyePos();
+                  Vec3d aimPoint = new Vec3d(
+                          target.getX(),
+                          target.getY() + target.getHeight() * 0.65,
+                          target.getZ()
+                  );
+          
+                  double dx = aimPoint.x - eye.x;
+                  double dy = aimPoint.y - eye.y;
+                  double dz = aimPoint.z - eye.z;
+                  double horiz = Math.sqrt(dx * dx + dz * dz);
+                  if (horiz < 0.05) return;
+          
+                  float desiredYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+                  float desiredPitch = (float) (-Math.toDegrees(Math.atan2(dy, horiz)));
+          
+                  float curYaw = mc.player.getYaw();
+                  float curPitch = mc.player.getPitch();
+          
+                  float yawDiff = MathHelper.wrapDegrees(desiredYaw - curYaw);
+                  float pitchDiff = desiredPitch - curPitch;
+                  double totalAngle = Math.hypot(yawDiff, pitchDiff);
+          
+                  if (totalAngle > ClientConfig.aimFov * 0.5 || totalAngle < 0.35) return;
+          
+                  double speed;
+                  double maxStep;
+                  double jitter;
+                  switch (ClientConfig.aimLevel) {
+                      case 0 -> {
+                          speed = 0.14;
+                          maxStep = 4.2;
+                          jitter = 0.07;
+                      }
+                      case 1 -> {
+                          speed = 0.27;
+                          maxStep = 7.5;
+                          jitter = 0.05;
+                      }
+                      case 2 -> {
+                          speed = 0.46;
+                          maxStep = 12.0;
+                          jitter = 0.035;
+                      }
+                      default -> {
+                          if (totalAngle > 18.0) {
+                              speed = 0.28;
+                              maxStep = 10.0;
+                          } else if (totalAngle > 7.0) {
+                              speed = 0.56;
+                              maxStep = 13.5;
+                          } else {
+                              speed = 0.78;
+                              maxStep = 8.0;
+                          }
+                          jitter = 0.025;
+                      }
+                  }
+          
+                  double stepYaw = MathHelper.clamp(yawDiff * speed, -maxStep, maxStep);
+                  double stepPitch = MathHelper.clamp(pitchDiff * (speed * 0.75), -maxStep * 0.7, maxStep * 0.7);
+          
+                  stepYaw += (RNG.nextDouble() - 0.5) * jitter;
+                  stepPitch += (RNG.nextDouble() - 0.5) * jitter;
+          
+                  double sens = mc.options.getMouseSensitivity().getValue();
+                  double f = sens * 0.6 + 0.2;
+                  double gcd = f * f * f * 1.2;
+                  if (gcd > 0.0001) {
+                      stepYaw = Math.round(stepYaw / gcd) * gcd;
+                      stepPitch = Math.round(stepPitch / gcd) * gcd;
+                  }
+          
+                  if (Math.abs(stepYaw) < 0.001 && Math.abs(stepPitch) < 0.001) return;
+          
+                  mc.player.setYaw((float) (curYaw + stepYaw));
+                  mc.player.setPitch(MathHelper.clamp((float) (curPitch + stepPitch), -90.0f, 90.0f));
+              }
+          
+              private static LivingEntity findTarget(MinecraftClient mc) {
+                  double rangeSq = ClientConfig.aimRange * ClientConfig.aimRange;
+          
+                  if (ClientConfig.aimTargetLock) {
+                      if (lockedTarget == null) return null;
+                      boolean expired = System.currentTimeMillis() > lockExpireMs;
+                      boolean invalid = !lockedTarget.isAlive()
+                              || lockedTarget.isRemoved()
+                              || lockedTarget.isSpectator()
+                              || mc.world.getEntityById(lockedTarget.getId()) != lockedTarget;
+                      double breakDistSq = (ClientConfig.aimRange + 5.0) * (ClientConfig.aimRange + 5.0);
+                      if (expired || invalid || mc.player.squaredDistanceTo(lockedTarget) > breakDistSq) {
+                          clearLock();
+                          return null;
+                      }
+                      return mc.player.squaredDistanceTo(lockedTarget) <= rangeSq ? lockedTarget : null;
+                  }
+          
+                  PlayerEntity best = null;
+                  double bestScore = Double.MAX_VALUE;
+                  Vec3d eye = mc.player.getEyePos();
+                  for (PlayerEntity p : mc.world.getPlayers()) {
+                      if (p == mc.player || !p.isAlive() || p.isSpectator()) continue;
+                      double distSq = mc.player.squaredDistanceTo(p);
+                      if (distSq > rangeSq) continue;
+                      double dx = p.getX() - eye.x;
+                      double dz = p.getZ() - eye.z;
+                      float targetYaw = (float) (Math.toDegrees(Math.atan2(dz, dx)) - 90.0);
+                      double angle = Math.abs(MathHelper.wrapDegrees(targetYaw - mc.player.getYaw()));
+                      if (angle > ClientConfig.aimFov * 0.5) continue;
+                      double score = angle + Math.sqrt(distSq) * 4.0;
+                      if (score < bestScore) {
+                          bestScore = score;
+                          best = p;
+                      }
+                  }
+                  return best;
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/AutoMaceModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.entity.LivingEntity;
+          import net.minecraft.item.Items;
+          import net.minecraft.util.Hand;
+          import net.minecraft.util.hit.EntityHitResult;
+          
+          public class AutoMaceModule {
+              private static int prevSlot = -1;
+              private static int swapBackTicks = 0;
+              private static int triggerCooldown = 0;
+          
+              private static int findMaceHotbar(MinecraftClient mc) {
+                  for (int i = 0; i < 9; i++) {
+                      if (mc.player.getInventory().getStack(i).isOf(Items.MACE)) {
+                          return i;
+                      }
+                  }
+                  return -1;
+              }
+          
+              public static void onPreAttack(MinecraftClient mc, Entity target) {
+                  if (!ClientConfig.autoMaceEnabled || mc.player == null) return;
+                  if (!(target instanceof LivingEntity living) || !living.isAlive()) return;
+                  if (mc.player.isOnGround() || mc.player.fallDistance < ClientConfig.maceFallBlocks) return;
+          
+                  int maceSlot = findMaceHotbar(mc);
+                  if (maceSlot == -1) return;
+          
+                  int current = mc.player.getInventory().getSelectedSlot();
+                  if (current != maceSlot) {
+                      prevSlot = current;
+                      mc.player.getInventory().setSelectedSlot(maceSlot);
+                      swapBackTicks = 2;
+                  }
+              }
+          
+              public static void tick(MinecraftClient mc) {
+                  if (mc.player == null || mc.interactionManager == null) return;
+          
+                  if (swapBackTicks > 0) {
+                      swapBackTicks--;
+                      if (swapBackTicks == 0 && prevSlot >= 0 && prevSlot < 9) {
+                          mc.player.getInventory().setSelectedSlot(prevSlot);
+                          prevSlot = -1;
+                      }
+                  }
+          
+                  if (triggerCooldown > 0) triggerCooldown--;
+                  if (!ClientConfig.autoMaceEnabled || mc.currentScreen != null) return;
+                  if (triggerCooldown > 0) return;
+          
+                  if (!mc.player.isOnGround() && mc.player.fallDistance >= ClientConfig.maceFallBlocks) {
+                      if (mc.crosshairTarget instanceof EntityHitResult ehr
+                              && ehr.getEntity() instanceof LivingEntity living
+                              && living.isAlive()
+                              && mc.player.squaredDistanceTo(living) <= 13.0
+                              && mc.player.getAttackCooldownProgress(0.5f) >= 0.9f) {
+                          int maceSlot = findMaceHotbar(mc);
+                          if (maceSlot != -1) {
+                              int cur = mc.player.getInventory().getSelectedSlot();
+                              if (cur != maceSlot) {
+                                  prevSlot = cur;
+                                  mc.player.getInventory().setSelectedSlot(maceSlot);
+                                  swapBackTicks = 2;
+                              }
+                              mc.interactionManager.attackEntity(mc.player, living);
+                              mc.player.swingHand(Hand.MAIN_HAND);
+                              triggerCooldown = 8;
+                          }
+                      }
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/VelocityModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.util.math.Vec3d;
+          
+          public class VelocityModule {
+              private static int lastHurtTime = 0;
+          
+              public static void tick(MinecraftClient mc) {
+                  if (mc.player == null) return;
+                  int ht = mc.player.hurtTime;
+          
+                  if (ClientConfig.velocityEnabled && ht == 9 && lastHurtTime != 9) {
+                      if (ClientConfig.jumpReset
+                              && mc.player.isOnGround()
+                              && !mc.player.isTouchingWater()
+                              && !mc.player.isInLava()
+                              && mc.currentScreen == null) {
+                          mc.player.jump();
+                      }
+                      if (ClientConfig.velocityHorizontal < 99.5) {
+                          double factor = Math.max(0.85, Math.min(1.0, ClientConfig.velocityHorizontal / 100.0));
+                          Vec3d v = mc.player.getVelocity();
+                          mc.player.setVelocity(v.x * factor, v.y, v.z * factor);
+                      }
+                  }
+                  lastHurtTime = ht;
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/WTapModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          
+          import java.util.Random;
+          
+          public class WTapModule {
+              private static final Random RNG = new Random();
+              private static int resetTicks = 0;
+          
+              public static boolean isResetting() {
+                  return resetTicks > 0;
+              }
+          
+              public static void onAttack(MinecraftClient mc) {
+                  if (!ClientConfig.wTapEnabled || mc.player == null) return;
+                  if (mc.player.isSprinting() && mc.options.forwardKey.isPressed()) {
+                      resetTicks = 1 + RNG.nextInt(3);
+                      mc.player.setSprinting(false);
+                  }
+              }
+          
+              public static void tick(MinecraftClient mc) {
+                  if (mc.player == null) return;
+                  if (resetTicks > 0) {
+                      resetTicks--;
+                      if (resetTicks > 0) {
+                          mc.player.setSprinting(false);
+                      } else if (mc.options.forwardKey.isPressed() && !mc.player.isSneaking()) {
+                          mc.player.setSprinting(true);
+                      }
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/AutoTotemModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.item.Items;
+          import net.minecraft.screen.slot.SlotActionType;
+          
+          public class AutoTotemModule {
+              private static long lastSwapMs = 0L;
+              private static int microStopTicks = 0;
+              private static int pendingSlot = -1;
+          
+              public static boolean isMicroStopping() {
+                  return microStopTicks > 0;
+              }
+          
+              public static void tick(MinecraftClient mc) {
+                  if (mc.player == null || mc.interactionManager == null) return;
+          
+                  if (microStopTicks > 0) {
+                      microStopTicks--;
+                      mc.player.setSprinting(false);
+                      if (microStopTicks == 0 && pendingSlot != -1 && mc.currentScreen == null) {
+                          int syncId = mc.player.playerScreenHandler.syncId;
+                          int proto = pendingSlot < 9 ? pendingSlot + 36 : pendingSlot;
+                          mc.interactionManager.clickSlot(syncId, proto, 40, SlotActionType.SWAP, mc.player);
+                          lastSwapMs = System.currentTimeMillis();
+                          pendingSlot = -1;
+                      }
+                      return;
+                  }
+          
+                  if (!ClientConfig.autoTotemEnabled || mc.currentScreen != null) return;
+                  if (mc.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
+                  if (System.currentTimeMillis() - lastSwapMs < ClientConfig.totemDelayMs) return;
+          
+                  int found = -1;
+                  for (int i = 0; i < 36; i++) {
+                      if (mc.player.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) {
+                          found = i;
+                          break;
+                      }
+                  }
+                  if (found == -1) return;
+          
+                  pendingSlot = found;
+                  microStopTicks = 1;
+                  mc.player.setSprinting(false);
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/HitSelectModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.LivingEntity;
+          import net.minecraft.util.Hand;
+          import net.minecraft.util.hit.EntityHitResult;
+          
+          public class HitSelectModule {
+              private static int cooldown = 0;
+          
+              public static void tick(MinecraftClient mc) {
+                  if (cooldown > 0) cooldown--;
+                  if (!ClientConfig.hitSelectEnabled || mc.player == null || mc.interactionManager == null) return;
+                  if (mc.currentScreen != null || mc.player.isUsingItem() || cooldown > 0) return;
+                  if (!mc.options.attackKey.isPressed()) return;
+                  if (!AimAssistModule.isWeapon(mc.player.getMainHandStack())) return;
+                  if (mc.player.getAttackCooldownProgress(0.5f) < 0.92f) return;
+          
+                  if (mc.crosshairTarget instanceof EntityHitResult ehr
+                          && ehr.getEntity() instanceof LivingEntity target
+                          && target.isAlive()) {
+                      boolean goodHurtWindow = target.hurtTime <= 2;
+                      boolean critFall = !mc.player.isOnGround() && mc.player.fallDistance > 0.08f;
+                      if (goodHurtWindow || critFall) {
+                          mc.interactionManager.attackEntity(mc.player, target);
+                          mc.player.swingHand(Hand.MAIN_HAND);
+                          cooldown = 3;
+                      }
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/VisualsModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.effect.StatusEffectInstance;
+          import net.minecraft.entity.effect.StatusEffects;
+          
+          public class VisualsModule {
+              private static boolean appliedNightVision = false;
+          
+              public static void tick(MinecraftClient mc) {
+                  if (mc.player == null) return;
+          
+                  if (ClientConfig.autoSprintEnabled
+                          && mc.currentScreen == null
+                          && mc.options.forwardKey.isPressed()
+                          && !mc.player.isSneaking()
+                          && !mc.player.isUsingItem()
+                          && !mc.player.horizontalCollision
+                          && mc.player.getHungerManager().getFoodLevel() > 6
+                          && !WTapModule.isResetting()
+                          && !AutoTotemModule.isMicroStopping()) {
+                      mc.player.setSprinting(true);
+                  }
+          
+                  if (ClientConfig.fullbrightEnabled) {
+                      mc.player.addStatusEffect(new StatusEffectInstance(
+                              StatusEffects.NIGHT_VISION, 400, 0, false, false, false));
+                      appliedNightVision = true;
+                  } else if (appliedNightVision) {
+                      mc.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
+                      appliedNightVision = false;
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/TotemPopTracker.java", r'''
+          package com.phantom.client.modules;
+          
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.player.PlayerEntity;
+          
+          import java.util.Map;
+          import java.util.UUID;
+          import java.util.concurrent.ConcurrentHashMap;
+          
+          public class TotemPopTracker {
+              private static final Map<UUID, Integer> POPS = new ConcurrentHashMap<>();
+          
+              public static void onTotemPop(PlayerEntity player) {
+                  if (player == null) return;
+                  POPS.merge(player.getUuid(), 1, Integer::sum);
+              }
+          
+              public static int getPops(UUID uuid) {
+                  return uuid == null ? 0 : POPS.getOrDefault(uuid, 0);
+              }
+          
+              public static void tick(MinecraftClient mc) {
+                  if (mc.world == null) return;
+                  for (PlayerEntity p : mc.world.getPlayers()) {
+                      if (!p.isAlive() || p.getHealth() <= 0f) {
+                          POPS.remove(p.getUuid());
+                      }
+                  }
+              }
+          
+              public static void clear() {
+                  POPS.clear();
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/modules/SkinChangerModule.java", r'''
+          package com.phantom.client.modules;
+          
+          import com.phantom.client.ClientConfig;
+          import com.phantom.client.gui.NotificationManager;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.texture.NativeImage;
+          import net.minecraft.client.texture.NativeImageBackedTexture;
+          import net.minecraft.util.Identifier;
+          
+          import javax.imageio.ImageIO;
+          import java.awt.Graphics2D;
+          import java.awt.image.BufferedImage;
+          import java.io.ByteArrayInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URI;
+          import java.net.URLEncoder;
+          import java.nio.charset.StandardCharsets;
+          import java.util.concurrent.CompletableFuture;
+          import java.util.concurrent.atomic.AtomicInteger;
+          
+          public class SkinChangerModule {
+              private static final AtomicInteger VERSION = new AtomicInteger(0);
+              private static volatile Identifier skinTexture = null;
+              private static volatile String status = "Default Skin";
+          
+              public static boolean hasSkin() {
+                  return skinTexture != null;
+              }
+          
+              public static Identifier getSkinTexture() {
+                  return skinTexture;
+              }
+          
+              public static String getStatus() {
+                  return status;
+              }
+          
+              public static void resetSkin() {
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  Identifier old = skinTexture;
+                  skinTexture = null;
+                  ClientConfig.skinEnabled = false;
+                  ClientConfig.save();
+                  status = "Reset to Default";
+                  if (mc != null && old != null) {
+                      mc.execute(() -> mc.getTextureManager().destroyTexture(old));
+                  }
+              }
+          
+              public static void applySkinAsync(String rawInput) {
+                  if (rawInput == null || rawInput.isBlank()) {
+                      status = "Enter URL or MC Name";
+                      return;
+                  }
+                  String input = rawInput.trim();
+                  ClientConfig.skinInput = input;
+                  ClientConfig.skinEnabled = true;
+                  ClientConfig.save();
+                  status = "Downloading...";
+          
+                  CompletableFuture.runAsync(() -> {
+                      try {
+                          byte[] imgBytes;
+                          if (input.startsWith("http://") || input.startsWith("https://")) {
+                              imgBytes = downloadBytes(input);
+                          } else {
+                              String enc = URLEncoder.encode(input, StandardCharsets.UTF_8);
+                              try {
+                                  imgBytes = downloadBytes("https://mc-heads.net/skin/" + enc);
+                              } catch (Exception ignored) {
+                                  imgBytes = downloadBytes("https://minotar.net/skin/" + enc);
+                              }
+                          }
+          
+                          BufferedImage raw = ImageIO.read(new ByteArrayInputStream(imgBytes));
+                          if (raw == null) {
+                              status = "Invalid image URL";
+                              return;
+                          }
+          
+                          int w = raw.getWidth();
+                          int h = (w == 64 && raw.getHeight() == 32) ? 64 : raw.getHeight();
+                          BufferedImage converted = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                          Graphics2D g = converted.createGraphics();
+                          g.drawImage(raw, 0, 0, null);
+                          g.dispose();
+          
+                          ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                          ImageIO.write(converted, "PNG", baos);
+                          NativeImage nativeImg = NativeImage.read(new ByteArrayInputStream(baos.toByteArray()));
+          
+                          MinecraftClient mc = MinecraftClient.getInstance();
+                          if (mc == null) {
+                              nativeImg.close();
+                              return;
+                          }
+          
+                          mc.execute(() -> {
+                              try {
+                                  int ver = VERSION.incrementAndGet();
+                                  Identifier newId = Identifier.of("phantom", "custom_skin_" + ver);
+                                  NativeImageBackedTexture tex = new NativeImageBackedTexture(
+                                          () -> "phantom_skin_" + ver, nativeImg);
+                                  Identifier old = skinTexture;
+                                  mc.getTextureManager().registerTexture(newId, tex);
+                                  skinTexture = newId;
+                                  if (old != null) {
+                                      mc.getTextureManager().destroyTexture(old);
+                                  }
+                                  status = "Applied (" + w + "x" + h + ")";
+                                  NotificationManager.push("SKIN APPLIED", input.length() > 22 ? "Custom URL Skin" : input);
+                              } catch (Exception ex) {
+                                  status = "Texture error";
+                              }
+                          });
+                      } catch (Exception e) {
+                          status = "Failed: Check URL/Net";
+                      }
+                  });
+              }
+          
+              private static byte[] downloadBytes(String urlStr) throws Exception {
+                  String current = urlStr;
+                  for (int hop = 0; hop < 5; hop++) {
+                      HttpURLConnection conn = (HttpURLConnection) URI.create(current).toURL().openConnection();
+                      conn.setInstanceFollowRedirects(false);
+                      conn.setConnectTimeout(10000);
+                      conn.setReadTimeout(10000);
+                      conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) PhantomClient/1.0");
+                      int code = conn.getResponseCode();
+                      if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                          String loc = conn.getHeaderField("Location");
+                          conn.disconnect();
+                          if (loc == null) throw new Exception("Empty redirect");
+                          current = URI.create(current).resolve(loc).toString();
+                          continue;
+                      }
+                      if (code != 200) {
+                          conn.disconnect();
+                          throw new Exception("HTTP " + code);
+                      }
+                      try (InputStream is = conn.getInputStream()) {
+                          return is.readAllBytes();
+                      } finally {
+                          conn.disconnect();
+                      }
+                  }
+                  throw new Exception("Too many redirects");
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/gui/NotificationManager.java", r'''
+          package com.phantom.client.gui;
+          
+          import net.minecraft.client.font.TextRenderer;
+          import net.minecraft.client.gui.DrawContext;
+          
+          import java.util.Iterator;
+          import java.util.List;
+          import java.util.concurrent.CopyOnWriteArrayList;
+          
+          public class NotificationManager {
+              private static final List<Toast> TOASTS = new CopyOnWriteArrayList<>();
+          
+              private static class Toast {
+                  final String title, body;
+                  final long startMs;
+                  Toast(String t, String b) { title = t; body = b; startMs = System.currentTimeMillis(); }
+              }
+          
+              public static void push(String title, String body) {
+                  TOASTS.add(new Toast(title, body));
+                  while (TOASTS.size() > 4) TOASTS.remove(0);
+              }
+          
+              public static void render(DrawContext ctx, TextRenderer tr, int sw, int sh) {
+                  long now = System.currentTimeMillis();
+                  int y = sh - 44;
+                  Iterator<Toast> it = TOASTS.iterator();
+                  while (it.hasNext()) {
+                      Toast t = it.next();
+                      long age = now - t.startMs;
+                      if (age > 2600L) {
+                          TOASTS.remove(t);
+                          continue;
+                      }
+                      int w = Math.max(135, Math.max(tr.getWidth(t.title), tr.getWidth(t.body)) + 20);
+                      int x = sw - w - 10;
+                      ctx.fill(x, y, x + w, y + 32, 0xE6060B14);
+                      ctx.fill(x, y, x + 3, y + 32, 0xFF22D3EE);
+                      ctx.fill(x, y, x + w, y + 1, 0xFF164E63);
+                      ctx.fill(x, y + 31, x + w, y + 32, 0xFF164E63);
+                      ctx.drawText(tr, t.title, x + 9, y + 5, 0xFF22D3EE, true);
+                      ctx.drawText(tr, t.body, x + 9, y + 17, 0xFFF0F9FF, false);
+                      y -= 38;
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/gui/HudOverlay.java", r'''
+          package com.phantom.client.gui;
+          
+          import com.phantom.client.ClientConfig;
+          import com.phantom.client.modules.AimAssistModule;
+          import com.phantom.client.modules.TotemPopTracker;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.font.TextRenderer;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.entity.LivingEntity;
+          import net.minecraft.entity.player.PlayerEntity;
+          
+          import java.util.ArrayList;
+          import java.util.List;
+          
+          public class HudOverlay {
+              public static void render(DrawContext ctx) {
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (mc == null || mc.player == null || mc.world == null) return;
+                  if (mc.options.hudHidden) return;
+          
+                  TextRenderer tr = mc.textRenderer;
+                  int sw = mc.getWindow().getScaledWidth();
+                  int sh = mc.getWindow().getScaledHeight();
+          
+                  if (ClientConfig.hudEnabled) {
+                      renderWatermark(ctx, tr, mc);
+                      renderArrayList(ctx, tr, sw);
+                  }
+                  if (ClientConfig.radarEnabled) {
+                      renderIceRadar(ctx, tr, mc);
+                  }
+                  if (ClientConfig.targetHudEnabled) {
+                      renderTargetHud(ctx, tr, mc, sw, sh);
+                  }
+                  NotificationManager.render(ctx, tr, sw, sh);
+              }
+          
+              private static void renderWatermark(DrawContext ctx, TextRenderer tr, MinecraftClient mc) {
+                  String text = "PHANTOM v1  |  " + mc.getCurrentFps() + " FPS";
+                  int w = tr.getWidth(text) + 16;
+                  ctx.fill(8, 8, 8 + w, 24, 0xDC060B14);
+                  ctx.fill(8, 8, 11, 24, 0xFF22D3EE);
+                  ctx.fill(8, 23, 8 + w, 24, 0xFF164E63);
+                  ctx.drawText(tr, "PHANTOM", 15, 12, 0xFF22D3EE, true);
+                  int pw = tr.getWidth("PHANTOM");
+                  ctx.drawText(tr, " v1  |  " + mc.getCurrentFps() + " FPS", 15 + pw, 12, 0xFFF0F9FF, true);
+              }
+          
+              private static void renderArrayList(DrawContext ctx, TextRenderer tr, int sw) {
+                  List<String> mods = new ArrayList<>();
+                  if (ClientConfig.aimEnabled) mods.add("AimAssist [" + ClientConfig.aimLevelName() + "]");
+                  if (ClientConfig.autoMaceEnabled) mods.add("AutoMace [" + String.format("%.1fm", ClientConfig.maceFallBlocks) + "]");
+                  if (ClientConfig.velocityEnabled) mods.add("Velocity [" + (int) ClientConfig.velocityHorizontal + "%]");
+                  if (ClientConfig.wTapEnabled) mods.add("W-Tap");
+                  if (ClientConfig.autoTotemEnabled) mods.add("AutoTotem");
+                  if (ClientConfig.hitSelectEnabled) mods.add("HitSelect");
+                  if (ClientConfig.autoSprintEnabled) mods.add("AutoSprint");
+                  if (ClientConfig.playerEspEnabled) mods.add("PlayerESP");
+                  if (ClientConfig.skinEnabled) mods.add("CustomSkin");
+          
+                  mods.sort((a, b) -> Integer.compare(tr.getWidth(b), tr.getWidth(a)));
+                  int y = 8;
+                  for (String m : mods) {
+                      int w = tr.getWidth(m) + 12;
+                      int x = sw - w - 8;
+                      ctx.fill(x, y, sw - 8, y + 13, 0xC8060B14);
+                      ctx.fill(sw - 10, y, sw - 8, y + 13, 0xFF06B6D4);
+                      ctx.drawText(tr, m, x + 5, y + 3, 0xFFF0F9FF, true);
+                      y += 14;
+                  }
+              }
+          
+              private static void renderIceRadar(DrawContext ctx, TextRenderer tr, MinecraftClient mc) {
+                  int rx = 8, ry = 32, size = 68;
+                  int cx = rx + size / 2;
+                  int cy = ry + size / 2;
+                  ctx.fill(rx, ry, rx + size, ry + size, 0xC8060B14);
+                  ctx.fill(rx, ry, rx + size, ry + 1, 0xFF164E63);
+                  ctx.fill(rx, ry + size - 1, rx + size, ry + size, 0xFF164E63);
+                  ctx.fill(rx, ry, rx + 1, ry + size, 0xFF164E63);
+                  ctx.fill(rx + size - 1, ry, rx + size, ry + size, 0xFF164E63);
+                  ctx.fill(cx, ry + 2, cx + 1, ry + size - 2, 0x33164E63);
+                  ctx.fill(rx + 2, cy, rx + size - 2, cy + 1, 0x33164E63);
+                  ctx.fill(cx - 1, cy - 1, cx + 2, cy + 2, 0xFF22D3EE);
+          
+                  double rad = Math.toRadians(mc.player.getYaw());
+                  double cos = Math.cos(rad);
+                  double sin = Math.sin(rad);
+          
+                  for (PlayerEntity p : mc.world.getPlayers()) {
+                      if (p == mc.player || !p.isAlive() || p.isSpectator()) continue;
+                      double dx = p.getX() - mc.player.getX();
+                      double dz = p.getZ() - mc.player.getZ();
+                      double rotX = (-dx * cos - dz * sin) * 0.85;
+                      double rotY = (dx * sin - dz * cos) * 0.85;
+                      int px = cx + (int) Math.max(-size / 2 + 3, Math.min(size / 2 - 3, rotX));
+                      int py = cy + (int) Math.max(-size / 2 + 3, Math.min(size / 2 - 3, rotY));
+                      int dotColor = AimAssistModule.isLockedTarget(p) ? 0xFFFFFFFF : 0xFF06B6D4;
+                      ctx.fill(px - 1, py - 1, px + 2, py + 2, dotColor);
+                  }
+              }
+          
+              private static void renderTargetHud(DrawContext ctx, TextRenderer tr, MinecraftClient mc, int sw, int sh) {
+                  LivingEntity t = AimAssistModule.getHudTarget(mc);
+                  if (t == null) return;
+          
+                  int w = 154, h = 44;
+                  int x = sw / 2 + 16;
+                  int y = sh / 2 + 14;
+          
+                  ctx.fill(x, y, x + w, y + h, 0xE6060B14);
+                  ctx.fill(x, y, x + 3, y + h, 0xFF22D3EE);
+                  ctx.fill(x, y, x + w, y + 1, 0xFF164E63);
+                  ctx.fill(x, y + h - 1, x + w, y + h, 0xFF164E63);
+          
+                  String name = t.getName().getString();
+                  if (name.length() > 14) name = name.substring(0, 14);
+                  boolean locked = AimAssistModule.isLockedTarget(t);
+                  ctx.drawText(tr, name, x + 8, y + 6, 0xFFF0F9FF, true);
+                  if (locked) {
+                      ctx.drawText(tr, "[LOCKED]", x + w - tr.getWidth("[LOCKED]") - 6, y + 6, 0xFF22D3EE, true);
+                  }
+          
+                  float hp = Math.max(0f, t.getHealth());
+                  float maxHp = Math.max(1f, t.getMaxHealth());
+                  float pct = Math.min(1f, hp / maxHp);
+                  double dist = mc.player.distanceTo(t);
+                  int pops = TotemPopTracker.getPops(t.getUuid());
+          
+                  String info = String.format("%.1f HP  |  %.1fm  |  Pops: %d", hp, dist, pops);
+                  ctx.drawText(tr, info, x + 8, y + 18, 0xFF94A3B8, false);
+          
+                  int barX = x + 8, barY = y + 31, barW = w - 16, barH = 6;
+                  ctx.fill(barX, barY, barX + barW, barY + barH, 0xFF0C1626);
+                  ctx.fill(barX, barY, barX + (int) (barW * pct), barY + barH, 0xFF06B6D4);
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/gui/ClickGuiScreen.java", r'''
+          package com.phantom.client.gui;
+          
+          import com.phantom.client.ClientConfig;
+          import com.phantom.client.modules.AimAssistModule;
+          import com.phantom.client.modules.SkinChangerModule;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.screen.Screen;
+          import net.minecraft.client.gui.widget.ButtonWidget;
+          import net.minecraft.client.gui.widget.SliderWidget;
+          import net.minecraft.client.gui.widget.TextFieldWidget;
+          import net.minecraft.text.Text;
+          import org.lwjgl.glfw.GLFW;
+          
+          import java.util.function.BooleanSupplier;
+          import java.util.function.DoubleConsumer;
+          import java.util.function.DoubleFunction;
+          
+          public class ClickGuiScreen extends Screen {
+              private static int currentTab = 0;
+              private TextFieldWidget skinField;
+          
+              private static final int COL_BACKDROP = 0x7703070D;
+              private static final int COL_WIN_BG = 0xF2060B14;
+              private static final int COL_SIDEBAR = 0xF504080F;
+              private static final int COL_CARD = 0xFF0C1626;
+              private static final int COL_CARD_ON = 0xFF0E2A3D;
+              private static final int COL_CYAN = 0xFF06B6D4;
+              private static final int COL_FROST = 0xFF22D3EE;
+              private static final int COL_BORDER = 0xFF164E63;
+              private static final int COL_TEXT = 0xFFF0F9FF;
+              private static final int COL_MUTED = 0xFF94A3B8;
+          
+              private int winX, winY, winW, winH;
+          
+              public ClickGuiScreen() {
+                  super(Text.literal("Phantom Client"));
+              }
+          
+              @Override
+              protected void init() {
+                  winW = Math.min(440, this.width - 24);
+                  winH = Math.min(270, this.height - 24);
+                  winX = (this.width - winW) / 2;
+                  winY = (this.height - winH) / 2;
+                  rebuildTab();
+              }
+          
+              private void rebuildTab() {
+                  this.clearChildren();
+                  this.skinField = null;
+          
+                  int sideW = 104;
+                  int sx = winX + 8;
+                  int sy = winY + 38;
+          
+                  addTabBtn(sx, sy, sideW - 16, "COMBAT", 0);
+                  addTabBtn(sx, sy + 28, sideW - 16, "MACE / MOVE", 1);
+                  addTabBtn(sx, sy + 56, sideW - 16, "VISUALS / SKIN", 2);
+          
+                  this.addDrawableChild(new FrostActionBtn(sx, winY + winH - 30, sideW - 16, 22, "PANIC [P]", true, () -> {
+                      ClientConfig.panicDisableAll();
+                      NotificationManager.push("PANIC", "Combat modules cleared");
+                      rebuildTab();
+                  }));
+          
+                  int cx = winX + sideW + 10;
+                  int contentW = winW - sideW - 20;
+                  int colW = (contentW - 8) / 2;
+                  int col2X = cx + colW + 8;
+                  int y = winY + 34;
+          
+                  if (currentTab == 0) {
+                      addToggle(cx, y, colW, "AimAssist", () -> ClientConfig.aimEnabled, () -> {
+                          ClientConfig.aimEnabled = !ClientConfig.aimEnabled;
+                          ClientConfig.save();
+                      });
+                      addAction(col2X, y, colW, "Level: " + ClientConfig.aimLevelName(), () -> {
+                          ClientConfig.aimLevel = (ClientConfig.aimLevel + 1) % 4;
+                          ClientConfig.save();
+                          rebuildTab();
+                      });
+                      y += 26;
+          
+                      addToggle(cx, y, colW, "TargetLock (FFA)", () -> ClientConfig.aimTargetLock, () -> {
+                          ClientConfig.aimTargetLock = !ClientConfig.aimTargetLock;
+                          if (!ClientConfig.aimTargetLock) AimAssistModule.clearLock();
+                          ClientConfig.save();
+                      });
+                      addAction(col2X, y, colW, "Clear Target Lock", () -> {
+                          AimAssistModule.clearLock();
+                          NotificationManager.push("TARGET LOCK", "Lock cleared");
+                      });
+                      y += 26;
+          
+                      addSlider(cx, y, colW, ClientConfig.aimFov, 30.0, 180.0,
+                              v -> "Aim FOV: " + (int) v + "°",
+                              v -> { ClientConfig.aimFov = v; ClientConfig.save(); });
+                      addSlider(col2X, y, colW, ClientConfig.aimRange, 3.0, 5.5,
+                              v -> String.format("Range: %.1fm", v),
+                              v -> { ClientConfig.aimRange = v; ClientConfig.save(); });
+                      y += 28;
+          
+                      addToggle(cx, y, colW, "Smart W-Tap", () -> ClientConfig.wTapEnabled, () -> {
+                          ClientConfig.wTapEnabled = !ClientConfig.wTapEnabled;
+                          ClientConfig.save();
+                      });
+                      addToggle(col2X, y, colW, "HitSelect / Crit", () -> ClientConfig.hitSelectEnabled, () -> {
+                          ClientConfig.hitSelectEnabled = !ClientConfig.hitSelectEnabled;
+                          ClientConfig.save();
+                      });
+                      y += 26;
+          
+                      addToggle(cx, y, colW, "Safe AutoTotem", () -> ClientConfig.autoTotemEnabled, () -> {
+                          ClientConfig.autoTotemEnabled = !ClientConfig.autoTotemEnabled;
+                          ClientConfig.save();
+                      });
+                      addSlider(col2X, y, colW, ClientConfig.totemDelayMs, 40.0, 150.0,
+                              v -> "Totem Delay: " + (int) v + "ms",
+                              v -> { ClientConfig.totemDelayMs = (int) v; ClientConfig.save(); });
+          
+                  } else if (currentTab == 1) {
+                      addToggle(cx, y, colW, "AutoMace (Clean)", () -> ClientConfig.autoMaceEnabled, () -> {
+                          ClientConfig.autoMaceEnabled = !ClientConfig.autoMaceEnabled;
+                          ClientConfig.save();
+                      });
+                      addSlider(col2X, y, colW, ClientConfig.maceFallBlocks, 1.5, 8.0,
+                              v -> String.format("Mace Fall: %.1fm", v),
+                              v -> { ClientConfig.maceFallBlocks = v; ClientConfig.save(); });
+                      y += 28;
+          
+                      addToggle(cx, y, colW, "Vulcan Velocity", () -> ClientConfig.velocityEnabled, () -> {
+                          ClientConfig.velocityEnabled = !ClientConfig.velocityEnabled;
+                          ClientConfig.save();
+                      });
+                      addToggle(col2X, y, colW, "JumpReset", () -> ClientConfig.jumpReset, () -> {
+                          ClientConfig.jumpReset = !ClientConfig.jumpReset;
+                          ClientConfig.save();
+                      });
+                      y += 26;
+          
+                      addSlider(cx, y, contentW, ClientConfig.velocityHorizontal, 85.0, 100.0,
+                              v -> "Horizontal KB: " + (int) v + "% (Vulcan Safe)",
+                              v -> { ClientConfig.velocityHorizontal = v; ClientConfig.save(); });
+                      y += 28;
+          
+                      addToggle(cx, y, colW, "Safe AutoSprint", () -> ClientConfig.autoSprintEnabled, () -> {
+                          ClientConfig.autoSprintEnabled = !ClientConfig.autoSprintEnabled;
+                          ClientConfig.save();
+                      });
+          
+                  } else {
+                      addToggle(cx, y, colW, "PlayerESP (Cyan)", () -> ClientConfig.playerEspEnabled, () -> {
+                          ClientConfig.playerEspEnabled = !ClientConfig.playerEspEnabled;
+                          ClientConfig.save();
+                      });
+                      addToggle(col2X, y, colW, "Ice Radar", () -> ClientConfig.radarEnabled, () -> {
+                          ClientConfig.radarEnabled = !ClientConfig.radarEnabled;
+                          ClientConfig.save();
+                      });
+                      y += 26;
+          
+                      addToggle(cx, y, colW, "LowFire", () -> ClientConfig.lowFireEnabled, () -> {
+                          ClientConfig.lowFireEnabled = !ClientConfig.lowFireEnabled;
+                          ClientConfig.save();
+                      });
+                      addToggle(col2X, y, colW, "Fullbright", () -> ClientConfig.fullbrightEnabled, () -> {
+                          ClientConfig.fullbrightEnabled = !ClientConfig.fullbrightEnabled;
+                          ClientConfig.save();
+                      });
+                      y += 26;
+          
+                      addToggle(cx, y, colW, "TargetHUD + Pops", () -> ClientConfig.targetHudEnabled, () -> {
+                          ClientConfig.targetHudEnabled = !ClientConfig.targetHudEnabled;
+                          ClientConfig.save();
+                      });
+                      addToggle(col2X, y, colW, "HUD ArrayList", () -> ClientConfig.hudEnabled, () -> {
+                          ClientConfig.hudEnabled = !ClientConfig.hudEnabled;
+                          ClientConfig.save();
+                      });
+                      y += 32;
+          
+                      skinField = new TextFieldWidget(this.textRenderer, cx, y + 12, contentW, 20, Text.literal("Skin URL or Username"));
+                      skinField.setMaxLength(512);
+                      skinField.setText(ClientConfig.skinInput == null ? "" : ClientConfig.skinInput);
+                      skinField.setPlaceholder(Text.literal("Paste PNG URL or MC Username..."));
+                      this.addDrawableChild(skinField);
+          
+                      int btnY = y + 38;
+                      int thirdW = (contentW - 10) / 3;
+                      addAction(cx, btnY, thirdW, "Apply Skin", this::applySkinFromField);
+                      addAction(cx + thirdW + 5, btnY, thirdW,
+                              "Model: " + (ClientConfig.skinSlim ? "SLIM" : "WIDE"), () -> {
+                                  ClientConfig.skinSlim = !ClientConfig.skinSlim;
+                                  ClientConfig.save();
+                                  rebuildTab();
+                              });
+                      addAction(cx + (thirdW + 5) * 2, btnY, thirdW, "Reset Skin", () -> {
+                          SkinChangerModule.resetSkin();
+                          NotificationManager.push("SKIN", "Restored default skin");
+                      });
+                  }
+              }
+          
+              private void applySkinFromField() {
+                  if (skinField != null) {
+                      SkinChangerModule.applySkinAsync(skinField.getText());
+                  }
+              }
+          
+              private void addTabBtn(int x, int y, int w, String label, int tabIdx) {
+                  this.addDrawableChild(new FrostTabBtn(x, y, w, 22, label, () -> currentTab == tabIdx, () -> {
+                      currentTab = tabIdx;
+                      rebuildTab();
+                  }));
+              }
+          
+              private void addToggle(int x, int y, int w, String label, BooleanSupplier state, Runnable onToggle) {
+                  this.addDrawableChild(new FrostToggleBtn(x, y, w, 22, label, state, onToggle));
+              }
+          
+              private void addAction(int x, int y, int w, String label, Runnable onClick) {
+                  this.addDrawableChild(new FrostActionBtn(x, y, w, 22, label, false, onClick));
+              }
+          
+              private void addSlider(int x, int y, int w, double current, double min, double max,
+                                     DoubleFunction<String> fmt, DoubleConsumer onChange) {
+                  this.addDrawableChild(new FrostSlider(x, y, w, 22, current, min, max, fmt, onChange));
+              }
+          
+              @Override
+              public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
+                  ctx.fill(0, 0, this.width, this.height, COL_BACKDROP);
+              }
+          
+              @Override
+              public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
+                  this.renderBackground(ctx, mouseX, mouseY, delta);
+          
+                  int sideW = 104;
+                  ctx.fill(winX, winY, winX + winW, winY + winH, COL_WIN_BG);
+                  ctx.fill(winX, winY, winX + sideW, winY + winH, COL_SIDEBAR);
+                  drawBorder(ctx, winX, winY, winW, winH, COL_BORDER);
+                  ctx.fill(winX + sideW, winY, winX + sideW + 1, winY + winH, COL_BORDER);
+                  ctx.fill(winX, winY, winX + winW, winY + 2, COL_FROST);
+          
+                  ctx.drawText(this.textRenderer, "PHANTOM", winX + 12, winY + 12, COL_FROST, true);
+                  ctx.drawText(this.textRenderer, "v1.0  •  1.21.7", winX + 12, winY + 23, COL_MUTED, false);
+          
+                  String tabTitle = switch (currentTab) {
+                      case 0 -> "COMBAT & AIMASSIST";
+                      case 1 -> "AUTOMACE & VELOCITY";
+                      default -> "VISUALS & SKIN CHANGER";
+                  };
+                  ctx.drawText(this.textRenderer, tabTitle, winX + sideW + 12, winY + 14, COL_TEXT, true);
+                  ctx.drawText(this.textRenderer, "[M] Close", winX + winW - 56, winY + 14, COL_MUTED, false);
+          
+                  if (currentTab == 2 && skinField != null) {
+                      int sx = winX + sideW + 10;
+                      int sy = skinField.getY() - 11;
+                      ctx.drawText(this.textRenderer, "Skin URL / Username:", sx, sy, COL_FROST, true);
+                      String st = SkinChangerModule.getStatus();
+                      ctx.drawText(this.textRenderer, st, winX + winW - 12 - this.textRenderer.getWidth(st), sy, COL_MUTED, false);
+                  }
+          
+                  super.render(ctx, mouseX, mouseY, delta);
+              }
+          
+              @Override
+              public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+                  if (skinField != null && skinField.isFocused()) {
+                      if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                          skinField.setFocused(false);
+                          return true;
+                      }
+                      if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                          applySkinFromField();
+                          return true;
+                      }
+                      return super.keyPressed(keyCode, scanCode, modifiers);
+                  }
+                  if (keyCode == GLFW.GLFW_KEY_M) {
+                      this.close();
+                      return true;
+                  }
+                  return super.keyPressed(keyCode, scanCode, modifiers);
+              }
+          
+              @Override
+              public boolean shouldPause() {
+                  return false;
+              }
+          
+              private static void drawBorder(DrawContext ctx, int x, int y, int w, int h, int color) {
+                  ctx.fill(x, y, x + w, y + 1, color);
+                  ctx.fill(x, y + h - 1, x + w, y + h, color);
+                  ctx.fill(x, y, x + 1, y + h, color);
+                  ctx.fill(x + w - 1, y, x + w, y + h, color);
+              }
+          
+              private class FrostTabBtn extends ButtonWidget {
+                  private final BooleanSupplier selected;
+                  FrostTabBtn(int x, int y, int w, int h, String label, BooleanSupplier selected, Runnable action) {
+                      super(x, y, w, h, Text.literal(label), b -> action.run(), DEFAULT_NARRATION_SUPPLIER);
+                      this.selected = selected;
+                  }
+                  @Override
+                  public void renderWidget(DrawContext ctx, int mx, int my, float d) {
+                      boolean active = selected.getAsBoolean();
+                      int bg = active ? COL_CARD_ON : (this.isHovered() ? 0xFF101D30 : COL_CARD);
+                      ctx.fill(getX(), getY(), getX() + width, getY() + height, bg);
+                      if (active) ctx.fill(getX(), getY(), getX() + 3, getY() + height, COL_FROST);
+                      drawBorder(ctx, getX(), getY(), width, height, active ? COL_CYAN : COL_BORDER);
+                      ctx.drawText(textRenderer, getMessage(), getX() + 8, getY() + 7, active ? COL_FROST : COL_TEXT, active);
+                  }
+              }
+          
+              private class FrostToggleBtn extends ButtonWidget {
+                  private final BooleanSupplier state;
+                  FrostToggleBtn(int x, int y, int w, int h, String label, BooleanSupplier state, Runnable action) {
+                      super(x, y, w, h, Text.literal(label), b -> action.run(), DEFAULT_NARRATION_SUPPLIER);
+                      this.state = state;
+                  }
+                  @Override
+                  public void renderWidget(DrawContext ctx, int mx, int my, float d) {
+                      boolean on = state.getAsBoolean();
+                      int bg = on ? COL_CARD_ON : (this.isHovered() ? 0xFF132238 : COL_CARD);
+                      ctx.fill(getX(), getY(), getX() + width, getY() + height, bg);
+                      drawBorder(ctx, getX(), getY(), width, height, on ? COL_CYAN : COL_BORDER);
+                      ctx.drawText(textRenderer, getMessage(), getX() + 7, getY() + 7, on ? COL_TEXT : COL_MUTED, false);
+                      String tag = on ? "ON" : "OFF";
+                      ctx.drawText(textRenderer, tag, getX() + width - textRenderer.getWidth(tag) - 7, getY() + 7,
+                              on ? COL_FROST : 0xFF475569, on);
+                  }
+              }
+          
+              private class FrostActionBtn extends ButtonWidget {
+                  private final boolean danger;
+                  FrostActionBtn(int x, int y, int w, int h, String label, boolean danger, Runnable action) {
+                      super(x, y, w, h, Text.literal(label), b -> action.run(), DEFAULT_NARRATION_SUPPLIER);
+                      this.danger = danger;
+                  }
+                  @Override
+                  public void renderWidget(DrawContext ctx, int mx, int my, float d) {
+                      int bg = danger ? (isHovered() ? 0xFF45141C : 0xFF2B0E14)
+                              : (isHovered() ? 0xFF132C42 : COL_CARD);
+                      int border = danger ? 0xFFEF4444 : COL_CYAN;
+                      ctx.fill(getX(), getY(), getX() + width, getY() + height, bg);
+                      drawBorder(ctx, getX(), getY(), width, height, border);
+                      int tw = textRenderer.getWidth(getMessage());
+                      ctx.drawText(textRenderer, getMessage(), getX() + (width - tw) / 2, getY() + 7,
+                              danger ? 0xFFFCA5A5 : COL_FROST, true);
+                  }
+              }
+          
+              private class FrostSlider extends SliderWidget {
+                  private final double min, max;
+                  private final DoubleFunction<String> fmt;
+                  private final DoubleConsumer onChange;
+                  FrostSlider(int x, int y, int w, int h, double cur, double min, double max,
+                              DoubleFunction<String> fmt, DoubleConsumer onChange) {
+                      super(x, y, w, h, Text.literal(fmt.apply(cur)), (cur - min) / (max - min));
+                      this.min = min;
+                      this.max = max;
+                      this.fmt = fmt;
+                      this.onChange = onChange;
+                  }
+                  private double realVal() { return min + this.value * (max - min); }
+                  @Override
+                  protected void updateMessage() { setMessage(Text.literal(fmt.apply(realVal()))); }
+                  @Override
+                  protected void applyValue() { onChange.accept(realVal()); }
+                  @Override
+                  public void renderWidget(DrawContext ctx, int mx, int my, float d) {
+                      ctx.fill(getX(), getY(), getX() + width, getY() + height, COL_CARD);
+                      int fillW = (int) (width * this.value);
+                      ctx.fill(getX(), getY(), getX() + fillW, getY() + height, 0xFF0E3A4D);
+                      ctx.fill(getX() + Math.max(0, fillW - 2), getY(), getX() + fillW, getY() + height, COL_FROST);
+                      drawBorder(ctx, getX(), getY(), width, height, isHovered() ? COL_FROST : COL_BORDER);
+                      int tw = textRenderer.getWidth(getMessage());
+                      ctx.drawText(textRenderer, getMessage(), getX() + (width - tw) / 2, getY() + 7, COL_TEXT, false);
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/mixin/AbstractClientPlayerEntityMixin.java", r'''
+          package com.phantom.client.mixin;
+          
+          import com.phantom.client.ClientConfig;
+          import com.phantom.client.modules.SkinChangerModule;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.network.AbstractClientPlayerEntity;
+          import net.minecraft.client.util.SkinTextures;
+          import net.minecraft.util.Identifier;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+          
+          @Mixin(AbstractClientPlayerEntity.class)
+          public class AbstractClientPlayerEntityMixin {
+              @Inject(method = "getSkinTextures", at = @At("RETURN"), cancellable = true)
+              private void phantom$overrideSkin(CallbackInfoReturnable<SkinTextures> cir) {
+                  if (!ClientConfig.skinEnabled || !SkinChangerModule.hasSkin()) return;
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (mc == null || mc.player == null || (Object) this != mc.player) return;
+          
+                  SkinTextures orig = cir.getReturnValue();
+                  Identifier custom = SkinChangerModule.getSkinTexture();
+                  if (orig != null && custom != null) {
+                      SkinTextures.Model model = ClientConfig.skinSlim
+                              ? SkinTextures.Model.SLIM
+                              : SkinTextures.Model.WIDE;
+                      cir.setReturnValue(new SkinTextures(
+                              custom,
+                              orig.textureUrl(),
+                              orig.capeTexture(),
+                              orig.elytraTexture(),
+                              model,
+                              true
+                      ));
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/mixin/ClientPlayerInteractionManagerMixin.java", r'''
+          package com.phantom.client.mixin;
+          
+          import com.phantom.client.modules.AimAssistModule;
+          import com.phantom.client.modules.AutoMaceModule;
+          import com.phantom.client.modules.WTapModule;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.network.ClientPlayerInteractionManager;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.entity.player.PlayerEntity;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+          
+          @Mixin(ClientPlayerInteractionManager.class)
+          public class ClientPlayerInteractionManagerMixin {
+              @Inject(method = "attackEntity", at = @At("HEAD"))
+              private void phantom$onAttackHead(PlayerEntity player, Entity target, CallbackInfo ci) {
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (mc != null && mc.player != null && player == mc.player && target != null) {
+                      AutoMaceModule.onPreAttack(mc, target);
+                  }
+              }
+          
+              @Inject(method = "attackEntity", at = @At("TAIL"))
+              private void phantom$onAttackTail(PlayerEntity player, Entity target, CallbackInfo ci) {
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (mc != null && mc.player != null && player == mc.player && target != null) {
+                      AimAssistModule.onAttack(mc, target);
+                      WTapModule.onAttack(mc);
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/mixin/ClientPlayNetworkHandlerMixin.java", r'''
+          package com.phantom.client.mixin;
+          
+          import com.phantom.client.modules.TotemPopTracker;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.client.network.ClientPlayNetworkHandler;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.entity.player.PlayerEntity;
+          import net.minecraft.network.packet.s2c.play.EntityStatusS2CPacket;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+          
+          @Mixin(ClientPlayNetworkHandler.class)
+          public class ClientPlayNetworkHandlerMixin {
+              @Inject(method = "onEntityStatus", at = @At("TAIL"))
+              private void phantom$onEntityStatus(EntityStatusS2CPacket packet, CallbackInfo ci) {
+                  if (packet.getStatus() == 35) {
+                      MinecraftClient mc = MinecraftClient.getInstance();
+                      if (mc != null && mc.world != null) {
+                          Entity e = packet.getEntity(mc.world);
+                          if (e instanceof PlayerEntity p) {
+                              TotemPopTracker.onTotemPop(p);
+                          }
+                      }
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/mixin/EntityMixin.java", r'''
+          package com.phantom.client.mixin;
+          
+          import com.phantom.client.ClientConfig;
+          import com.phantom.client.modules.AimAssistModule;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.entity.player.PlayerEntity;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+          
+          @Mixin(Entity.class)
+          public class EntityMixin {
+              @Inject(method = "getTeamColorValue", at = @At("HEAD"), cancellable = true)
+              private void phantom$espColor(CallbackInfoReturnable<Integer> cir) {
+                  if (!ClientConfig.playerEspEnabled) return;
+                  Entity self = (Entity) (Object) this;
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (mc != null && self instanceof PlayerEntity && self != mc.player) {
+                      cir.setReturnValue(AimAssistModule.isLockedTarget(self) ? 0xFFFFFF : 0x22D3EE);
+                  }
+              }
+          
+              @Inject(method = "doesRenderOnFire", at = @At("HEAD"), cancellable = true)
+              private void phantom$lowFire(CallbackInfoReturnable<Boolean> cir) {
+                  if (!ClientConfig.lowFireEnabled) return;
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (mc != null && mc.player != null && (Object) this == mc.player) {
+                      cir.setReturnValue(false);
+                  }
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/mixin/InGameHudMixin.java", r'''
+          package com.phantom.client.mixin;
+          
+          import com.phantom.client.gui.HudOverlay;
+          import net.minecraft.client.gui.DrawContext;
+          import net.minecraft.client.gui.hud.InGameHud;
+          import net.minecraft.client.render.RenderTickCounter;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+          
+          @Mixin(InGameHud.class)
+          public class InGameHudMixin {
+              @Inject(method = "render", at = @At("TAIL"))
+              private void phantom$onRenderHud(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
+                  HudOverlay.render(context);
+              }
+          }
+          
+          ''')
+
+          w("src/main/java/com/phantom/client/mixin/MinecraftClientMixin.java", r'''
+          package com.phantom.client.mixin;
+          
+          import com.phantom.client.ClientConfig;
+          import net.minecraft.client.MinecraftClient;
+          import net.minecraft.entity.Entity;
+          import net.minecraft.entity.player.PlayerEntity;
+          import org.spongepowered.asm.mixin.Mixin;
+          import org.spongepowered.asm.mixin.injection.At;
+          import org.spongepowered.asm.mixin.injection.Inject;
+          import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+          
+          @Mixin(MinecraftClient.class)
+          public class MinecraftClientMixin {
+              @Inject(method = "hasOutline", at = @At("HEAD"), cancellable = true)
+              private void phantom$hasOutline(Entity entity, CallbackInfoReturnable<Boolean> cir) {
+                  MinecraftClient mc = MinecraftClient.getInstance();
+                  if (ClientConfig.playerEspEnabled && mc != null && entity instanceof PlayerEntity && entity != mc.player) {
+                      cir.setReturnValue(true);
+                  }
+              }
+          }
+          
+          ''')
+
+          print("Generated all PhantomClient v1.0.0 files successfully!")
+          GENEOF
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Resolve exact latest Fabric 1.21.7 versions
+        run: |
+          python3 - << 'PYEOF'
+          import urllib.request, json, re
+
+          mc = "1.21.7"
+          with open("gradle.properties", "r") as f:
+              props = f.read()
+
+          def fetch(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "PhantomClient-Builder/1.0"})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  return r.read().decode("utf-8")
+
+          try:
+              yarns = json.loads(fetch(f"https://meta.fabricmc.net/v2/versions/yarn/{mc}"))
+              if yarns:
+                  props = re.sub(r"(?m)^yarn_mappings=.*$", f"yarn_mappings={yarns[0]['version']}", props)
+                  print("Yarn:", yarns[0]["version"])
+          except Exception as e:
+              print("Yarn fallback:", e)
+
+          try:
+              loaders = json.loads(fetch("https://meta.fabricmc.net/v2/versions/loader"))
+              stable = [l["version"] for l in loaders if l.get("stable")]
+              lv = stable[0] if stable else loaders[0]["version"]
+              props = re.sub(r"(?m)^loader_version=.*$", f"loader_version={lv}", props)
+              print("Loader:", lv)
+          except Exception as e:
+              print("Loader fallback:", e)
+
+          try:
+              meta = fetch("https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml")
+              vers = re.findall(r"<version>([^<]+)</version>", meta)
+              matching = [v for v in vers if v.endswith(f"+{mc}")]
+              if matching:
+                  props = re.sub(r"(?m)^fabric_version=.*$", f"fabric_version={matching[-1]}", props)
+                  print("Fabric API:", matching[-1])
+          except Exception as e:
+              print("Fabric API fallback:", e)
+
+          with open("gradle.properties", "w") as f:
+              f.write(props)
+
+          try:
+              lmeta = fetch("https://maven.fabricmc.net/fabric-loom/fabric-loom.gradle.plugin/maven-metadata.xml")
+              lvers = re.findall(r"<version>(1\.(?:10|11)\.\d+)</version>", lmeta)
+              if lvers:
+                  with open("build.gradle", "r") as f:
+                      bg = f.read()
+                  bg = re.sub(r"id 'fabric-loom' version '[^']+'", f"id 'fabric-loom' version '{lvers[-1]}'", bg)
+                  with open("build.gradle", "w") as f:
+                      f.write(bg)
+                  print("Loom:", lvers[-1])
+          except Exception as e:
+              print("Loom fallback:", e)
+
+          print("\nFinal gradle.properties:\n" + props)
+          PYEOF
+
+      - name: Set up Gradle 8.14.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.2'
+
+      - name: Build PhantomClient JAR
+        run: gradle build --no-daemon
+
+      - name: Prepare clean release JAR
+        run: |
+          mkdir -p dist
+          for f in build/libs/*.jar; do
+            case "$f" in
+              *-sources.jar) ;;
+              *) cp "$f" dist/ ;;
+            esac
+          done
+          ls -la dist/
+
+      - name: Upload PhantomClient JAR Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhantomClient-v1-1.21.7-JAR
+          path: dist/*.jar
